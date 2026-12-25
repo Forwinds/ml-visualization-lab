@@ -1,0 +1,30 @@
+# Local development
+.tools/
+.idea/
+.vscode/
+*.iml
+/HANDOFF.md
+*.log
+.DS_Store
+Thumbs.db
+
+# Credentials and local overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+compose.override.yaml
+*.sql.gz
+*.dump
+
+# Build outputs and dependencies
+target/
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

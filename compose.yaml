@@ -1,0 +1,64 @@
+name: ml-lab
+
+services:
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${ML_WEB_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  backend:
+    build: ./backend
+    environment:
+      ML_SERVICE_URL: http://ml-service:5001
+      ML_COOKIE_SECURE: ${ML_COOKIE_SECURE:-false}
+      ML_DB_URL: "jdbc:mysql://mysql:3306/ml_lab?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+      ML_DB_USER: ${ML_DB_USER:-ml_lab}
+      ML_DB_PASSWORD: ${ML_DB_PASSWORD:?Set ML_DB_PASSWORD in .env}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/experiments"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 20s
+
+  ml-service:
+    build: ./ml-service
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5001/healthz', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "127.0.0.1:${ML_MYSQL_HOST_PORT:-3308}:3306"
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: ml_lab
+      MYSQL_USER: ${ML_DB_USER:-ml_lab}
+      MYSQL_PASSWORD: ${ML_DB_PASSWORD:?Set ML_DB_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql --user=\"$$MYSQL_USER\" --password=\"$$MYSQL_PASSWORD\" --database=\"$$MYSQL_DATABASE\" --protocol=TCP --host=127.0.0.1 --execute='SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 20s
+
+volumes:
+  mysql_data:

@@ -1,0 +1,7 @@
+CREATE TABLE experiments (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    step_count INT NOT NULL,
+    mse DOUBLE NOT NULL,
+    snapshot JSON NOT NULL
+);
