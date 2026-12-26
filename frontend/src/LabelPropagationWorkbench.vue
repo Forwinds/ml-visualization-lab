@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useAnimation } from './composables/useAnimation'
 import { useExperimentHistory } from './api/useExperimentHistory'
 import { allowSave, username } from './api/session'
 import HistoryScope from './components/HistoryScope.vue'
@@ -10,6 +11,7 @@ import {
 import LabelPropagationChart from './components/LabelPropagationChart.vue'
 import { propagatedLabel, propagationLabels, propagationStatus } from './components/propagationLabels'
 
+const { progress, running, start, finish } = useAnimation(600)
 const points = ref<PropagationPoint[]>([])
 const selected = ref<number | null>(null)
 const mode = ref<'add' | 'erase' | number>('add')
@@ -87,6 +89,7 @@ function clearPlot() {
 }
 
 function resetPropagation() {
+  finish()
   snapshot.value = null
   selected.value = null
   publicSource.value = null
@@ -96,13 +99,14 @@ function resetPropagation() {
 }
 
 async function advance() {
-  if (!canAdvance.value || action.value) return
+  if (running.value || !canAdvance.value || action.value) return
   action.value = 'step'
   error.value = ''
   try {
     const request = { points: points.value, k: k.value, classCount: classCount.value, scores: snapshot.value?.result.scores }
     const result = await propagateOneStep(request)
     snapshot.value = { request, result, step: (snapshot.value?.step ?? 0) + 1 }
+    start()
     publicSource.value = null
     savedId.value = null
   } catch (failure) {
@@ -135,6 +139,7 @@ async function open(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const record = await getPropagationExperiment(id)
+    finish()
     snapshot.value = record.snapshot
     points.value = record.snapshot.request.points
     k.value = record.snapshot.request.k
@@ -176,7 +181,7 @@ const canOpen = connectCanvas('label-propagation', () => action.value !== null, 
           <h2 id="propagation-plot-heading">实验画布</h2>
           <span class="point-count sample-count">{{ points.length }} 个样本点</span>
         </div>
-        <LabelPropagationChart :samples="points" :class-count="classCount" :result="snapshot?.result ?? null" :selected="selected"
+        <LabelPropagationChart :progress="progress" :previous-scores="snapshot?.request.scores" :samples="points" :class-count="classCount" :result="snapshot?.result ?? null" :selected="selected"
           :editable="!action && !snapshot && mode === 'add' && points.length < 100"
           @add-point="addPoint" @select-point="selectPoint" />
         <p id="propagation-plot-instructions" class="chart-hint">{{ plotHint }}</p>
@@ -226,16 +231,19 @@ const canOpen = connectCanvas('label-propagation', () => action.value !== null, 
         <div v-if="selectedPoint && selectedScore && selected !== null" class="knn-result" aria-live="polite">
           <p class="prediction"><span>P{{ selected + 1 }} 标签</span> <strong>{{ propagationStatus(selectedPoint, selectedScore) }}</strong></p>
           <p class="status-note" v-if="selectedPoint.label !== null">你手动标记的点，标签在每一轮都保持固定。</p>
-          <dl class="propagation-scores">
+          <dl class="propagation-scores score-bars">
             <div v-for="label in visibleLabels" :key="label.id">
-              <dt>{{ label.name }} 分数</dt><dd>{{ selectedScore.values[label.id].toFixed(3) }}</dd>
+              <dt>{{ label.name }} 分数</dt><dd>
+                <span class="vote-track" aria-hidden="true"><i :style="{ background: label.color, width: 100 * selectedScore.values[label.id] + '%' }"></i></span>
+                {{ selectedScore.values[label.id].toFixed(3) }}
+              </dd>
             </div>
           </dl>
           <p v-if="selectedPoint.label === null" class="status-note">
             邻居 {{ selectedNeighbors.map(index => `P${index + 1}`).join('、') }}
           </p>
         </div>
-        <button type="button" :disabled="action !== null || !canAdvance" @click="advance">{{ action === 'step' ? '传播中…' : '传播一步' }}</button>
+        <button type="button" :disabled="running || action !== null || !canAdvance" @click="advance">{{ running || action === 'step' ? '传播中…' : '传播一步' }}</button>
         <div v-if="!snapshot" class="secondary-actions">
           <button type="button" class="secondary" :disabled="action !== null || !points.length" @click="undoPoint">撤销一点</button>
           <button type="button" class="secondary" :disabled="action !== null || !points.length" @click="clearPlot">清空画布</button>

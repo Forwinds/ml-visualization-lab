@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useAnimation } from './composables/useAnimation'
 import { useExperimentHistory } from './api/useExperimentHistory'
 import { allowSave, username } from './api/session'
 import HistoryScope from './components/HistoryScope.vue'
@@ -10,6 +11,7 @@ import {
 import KnnChart from './components/KnnChart.vue'
 import { knnLabels } from './components/knnLabels'
 
+const { progress, running, start, finish } = useAnimation(300)
 const samples = ref<KnnSample[]>([])
 const queries = ref<SamplePoint[]>([])
 const classCount = ref(3)
@@ -54,6 +56,7 @@ const tied = computed(() => {
 })
 
 function invalidateResult() {
+  finish()
   snapshot.value = null
   selectedQuery.value = null
   publicSource.value = null
@@ -104,7 +107,7 @@ function clearPlot() {
 }
 
 async function classify() {
-  if (action.value || !canClassify.value) return
+  if (running.value || action.value || !canClassify.value) return
   action.value = 'classify'
   error.value = ''
   try {
@@ -112,6 +115,7 @@ async function classify() {
     const result = await classifyKnn(request)
     step.value++
     snapshot.value = { request, result, step: step.value }
+    start()
     publicSource.value = null
     savedId.value = null
   } catch (failure) {
@@ -145,6 +149,7 @@ async function open(id: number, editing = false) {
     const source = editing ? 'mine' : historyScope.value
     const record = await getKnnExperiment(id)
     const { request, step: savedStep } = record.snapshot
+    finish()
     samples.value = request.samples
     queries.value = request.queries
     classCount.value = request.classCount
@@ -188,7 +193,7 @@ const canOpen = connectCanvas('knn', () => action.value !== null, () => samples.
           <h2 id="knn-plot-heading">实验画布</h2>
           <span class="point-count sample-count">{{ samples.length }} 个样本点</span>
         </div>
-        <KnnChart
+        <KnnChart :progress="progress"
           :samples="samples"
           :queries="queries"
           :results="snapshot?.result.predictions ?? []"
@@ -257,7 +262,7 @@ const canOpen = connectCanvas('knn', () => action.value !== null, () => samples.
           </ul>
           <p v-if="tied" class="status-note">票数并列，取并列类别中距离最近的邻居所属的类别。</p>
         </div>
-        <button type="button" :disabled="action !== null || !canClassify" @click="classify">{{ action === 'classify' ? '分类中…' : '开始分类' }}</button>
+        <button type="button" :disabled="running || action !== null || !canClassify" @click="classify">{{ running || action === 'classify' ? '分类中…' : '开始分类' }}</button>
         <div class="secondary-actions">
           <button type="button" class="secondary" :disabled="action !== null || !samples.length" @click="undoSample">撤销样本</button>
           <button type="button" class="secondary" :disabled="action !== null || !queries.length" @click="undoQuery">撤销待分类点</button>

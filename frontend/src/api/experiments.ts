@@ -390,7 +390,7 @@ export function getLogisticRegressionExperiment(id: number) {
   return requestHistory<{ summary: LogisticRegressionSummary; snapshot: LogisticRegressionSnapshot }>(`/logistic-regression/${id}`)
 }
 
-export type VisualAlgorithm = 'svm' | 'dbscan' | 'pca'
+export type VisualAlgorithm = keyof VisualResults
 export interface VisualRun {
   samples: { point: SamplePoint; label: number | null }[]
   step: number
@@ -419,12 +419,16 @@ export interface PcaResult extends VisualStage {
   coordinates: number[]
   degenerate: boolean
 }
-export type VisualResult = SvmResult | DbscanResult | PcaResult
+export interface VisualResults {
+  svm: SvmResult
+  dbscan: DbscanResult
+  pca: PcaResult
+}
 export interface VisualSummary { id: number; createdAt: string; step: number; metricValue: number }
-export interface VisualSnapshot { request: VisualRun; result: VisualResult }
+export interface VisualSnapshot<A extends VisualAlgorithm> { request: VisualRun; result: VisualResults[A] }
 
-export function stepVisualExperiment(algorithm: VisualAlgorithm, run: VisualRun) {
-  return requestStep<VisualResult>(algorithm, run, '请检查样本和参数。')
+export function stepVisualExperiment<A extends VisualAlgorithm>(algorithm: A, run: VisualRun) {
+  return requestStep<VisualResults[A]>(algorithm, run, '请检查样本和参数。')
 }
 
 export function saveVisualExperiment(algorithm: VisualAlgorithm, run: VisualRun, editId: number | null = null) {
@@ -437,6 +441,6 @@ export function listVisualExperiments(algorithm: VisualAlgorithm, scope: 'public
   return requestHistory<VisualSummary[]>(`/${algorithm}` + '?scope=' + scope)
 }
 
-export function getVisualExperiment(algorithm: VisualAlgorithm, id: number) {
-  return requestHistory<{ summary: VisualSummary; snapshot: VisualSnapshot }>(`/${algorithm}/${id}`)
+export function getVisualExperiment<A extends VisualAlgorithm>(algorithm: A, id: number) {
+  return requestHistory<{ summary: VisualSummary; snapshot: VisualSnapshot<A> }>(`/${algorithm}/${id}`)
 }

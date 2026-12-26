@@ -8,7 +8,10 @@ import {
   type ClusterSnapshot, type SamplePoint,
 } from './api/experiments'
 import KMeansChart from './components/KMeansChart.vue'
+import { useAnimation } from './composables/useAnimation'
 
+const { progress, running, start, finish } = useAnimation(750)
+const previousAssignments = ref<number[]>([])
 const clusterCounts = [2, 3, 4, 5, 6]
 const maxPoints = 100
 const points = ref<SamplePoint[]>([])
@@ -48,6 +51,8 @@ function selectPoint(point: SamplePoint) {
 }
 
 function resetToSamples() {
+  finish()
+  previousAssignments.value = []
   phase.value = 'samples'
   centers.value = []
   result.value = null
@@ -63,16 +68,18 @@ function startClustering() {
 }
 
 async function advance() {
-  if (phase.value !== 'running' || action.value || result.value?.converged) return
+  if (phase.value !== 'running' || action.value || running.value || result.value?.converged) return
   action.value = 'step'
   error.value = ''
   try {
     const before = centers.value
     const next = await clusterOneStep(points.value, before)
+    previousAssignments.value = result.value?.assignments ?? []
     result.value = {
       ...next, points: points.value, previousCenters: before, step: (result.value?.step ?? 0) + 1,
     }
     centers.value = next.centers
+    start()
     publicSource.value = null
     savedId.value = null
   } catch (failure) {
@@ -105,6 +112,8 @@ async function open(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const { snapshot } = await getClusterExperiment(id)
+    finish()
+    previousAssignments.value = []
     points.value = snapshot.points
     centers.value = snapshot.centers
     k.value = snapshot.centers.length
@@ -148,6 +157,9 @@ const canOpen = connectCanvas('k-means', () => action.value !== null, () => poin
         <KMeansChart
           :points="points"
           :centers="centers"
+          :progress="progress"
+          :converged="!!result?.converged"
+          :previous-assignments="previousAssignments"
           :previous-centers="result?.previousCenters ?? []"
           :assignments="result?.assignments ?? []"
           :editable="editable"
@@ -196,7 +208,9 @@ const canOpen = connectCanvas('k-means', () => action.value !== null, () => poin
           <p class="status-note">
             {{ result?.converged ? '簇中心已基本保持不变，可以保存结果。' : '每一步先把样本分给最近的中心，再重新计算各簇中心。' }}
           </p>
-          <button type="button" :disabled="action !== null || result?.converged" @click="advance">{{ action === 'step' ? '计算中…' : '迭代一步' }}</button>
+          <button type="button" :disabled="action !== null || running || result?.converged" @click="advance">
+            {{ action === 'step' ? '计算中…' : progress < 1/3 ? '分配样本…' : running && !result?.converged ? '移动中心…' : '迭代一步' }}
+          </button>
           <div class="secondary-actions">
             <button type="button" class="secondary" :disabled="action !== null" @click="resetToSamples">重新选点</button>
             <button type="button" class="secondary" :disabled="!result || action !== null || savedId !== null" @click="save()">
