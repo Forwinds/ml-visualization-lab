@@ -7,7 +7,7 @@ import {
   fitOneStep, getExperiment, listExperiments, saveExperiment,
   type RegressionLine, type SamplePoint,
 } from './api/experiments'
-import RegressionChart from './components/RegressionChart.vue'
+import LinearRegressionChart from './components/LinearRegressionChart.vue'
 import { useAnimation } from './composables/useAnimation'
 import { easeOut, lerp } from './utils/animation'
 
@@ -169,7 +169,7 @@ const canOpen = connectCanvas('linear-regression', () => busy.value, () => point
           <h2 id="plot-heading">实验画布</h2>
           <span class="point-count sample-count">{{ points.length }} 个样本点</span>
         </div>
-        <RegressionChart
+        <LinearRegressionChart
           :points="points"
           :line="displayLine"
           :previous-line="previousLine"

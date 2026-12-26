@@ -9,28 +9,29 @@ import KnnWorkbench from './KnnWorkbench.vue'
 import KMeansWorkbench from './KMeansWorkbench.vue'
 import LabelPropagationWorkbench from './LabelPropagationWorkbench.vue'
 import LogisticRegressionWorkbench from './LogisticRegressionWorkbench.vue'
-import RegressionWorkbench from './RegressionWorkbench.vue'
-import VisualExperimentWorkbench from './VisualExperimentWorkbench.vue'
+import LinearRegressionWorkbench from './LinearRegressionWorkbench.vue'
+import SvmWorkbench from './SvmWorkbench.vue'
+import DbscanWorkbench from './DbscanWorkbench.vue'
+import PcaWorkbench from './PcaWorkbench.vue'
 import { algorithmAt, historyAnchor, labAnchor, type AlgorithmId } from './algorithms'
-import type { VisualAlgorithm } from './api/experiments'
 
 const section = ref('home')
 const lastLab = ref('workbench')
 const portal = computed(() => ['home', 'profile', 'account'].includes(section.value))
 const level = computed(() => section.value === 'home' ? 0 : portal.value ? 2 : 1)
 const workbenches = {
-  'linear-regression': RegressionWorkbench,
+  'linear-regression': LinearRegressionWorkbench,
   'k-means': KMeansWorkbench,
   'label-propagation': LabelPropagationWorkbench,
   knn: KnnWorkbench,
   'decision-tree': DecisionTreeWorkbench,
   'logistic-regression': LogisticRegressionWorkbench,
-} satisfies Record<Exclude<AlgorithmId, VisualAlgorithm>, unknown>
+  svm: SvmWorkbench,
+  dbscan: DbscanWorkbench,
+  pca: PcaWorkbench,
+} satisfies Record<AlgorithmId, unknown>
 
 const active = computed(() => algorithmAt(section.value) ?? 'linear-regression')
-function isVisual(id: AlgorithmId): id is VisualAlgorithm {
-  return !(id in workbenches)
-}
 
 async function syncSection(initial = false) {
   const anchor = window.location.hash.slice(1)
@@ -73,8 +74,7 @@ onUnmounted(() => window.removeEventListener('hashchange', navigate))
     <PortalPage v-if="portal" :section="section" :last-lab="lastLab" />
     <LabShell v-else :section="section" :history-link="'#' + historyAnchor(active)">
       <KeepAlive>
-        <VisualExperimentWorkbench v-if="isVisual(active)" :key="active" :algorithm="active" />
-        <component v-else :is="workbenches[active]" :key="active" />
+        <component :is="workbenches[active]" :key="active" />
       </KeepAlive>
     </LabShell>
   </KeepAlive>
