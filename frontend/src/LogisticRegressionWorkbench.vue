@@ -8,9 +8,11 @@ import {
   type KnnSample, type LogisticRegressionSnapshot, type SamplePoint,
 } from './api/experiments'
 import LogisticRegressionChart from './components/LogisticRegressionChart.vue'
+import { useAnimation } from './composables/useAnimation'
 import { knnLabels } from './components/knnLabels'
 
 const labels = knnLabels.slice(0, 2)
+const { progress, running, start, finish } = useAnimation(450)
 const samples = ref<KnnSample[]>([])
 const label = ref(0)
 const snapshot = ref<LogisticRegressionSnapshot | null>(null)
@@ -48,6 +50,7 @@ function undoPoint() {
 }
 
 function resetModel() {
+  finish()
   snapshot.value = null
   probe.value = null
   publicSource.value = null
@@ -62,12 +65,13 @@ function clearPlot() {
 }
 
 async function advance() {
-  if (action.value || !hasBothClasses.value || step.value >= 1000) return
+  if (action.value || running.value || !hasBothClasses.value || step.value >= 1000) return
   action.value = 'train'
   error.value = ''
   try {
     const request = { samples: samples.value, step: step.value + 1 }
     snapshot.value = { request, result: await trainLogisticRegression(request) }
+    start()
     publicSource.value = null
     savedId.value = null
   } catch (failure) {
@@ -100,6 +104,7 @@ async function open(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const record = await getLogisticRegressionExperiment(id)
+    finish()
     snapshot.value = record.snapshot
     samples.value = record.snapshot.request.samples
     probe.value = null
@@ -138,7 +143,7 @@ const canOpen = connectCanvas('logistic-regression', () => action.value !== null
           <h2 id="logistic-plot-heading">实验画布</h2>
           <span class="point-count sample-count">{{ samples.length }} 个样本点</span>
         </div>
-        <LogisticRegressionChart :samples="samples" :result="result" :probe="probe" :editable="editable"
+        <LogisticRegressionChart :samples="samples" :result="result" :probe="probe" :editable="editable" :progress="progress"
           @add-point="addPoint" @inspect="probe = $event" />
         <p id="logistic-plot-instructions" class="chart-hint">
           <template v-if="result">点击画布上的任意位置，或用方向键和 Enter 查看该位置属于 B 类的概率。</template>
@@ -168,8 +173,8 @@ const canOpen = connectCanvas('logistic-regression', () => action.value !== null
           <p class="status-note" v-if="result.model.wx || result.model.wy">边界对应 B 类概率 50%。学习率固定为 0.8。</p>
           <p class="status-note" v-else>模型目前对各位置给出同样的概率，画布上没有分类边界。</p>
         </div>
-        <button type="button" :disabled="action !== null || !hasBothClasses || step >= 1000" @click="advance">
-          {{ action === 'train' ? '训练中…' : '训练一步' }}
+        <button type="button" :disabled="action !== null || running || !hasBothClasses || step >= 1000" @click="advance">
+          {{ action === 'train' || running ? '训练中…' : '训练一步' }}
         </button>
         <div v-if="!result" class="secondary-actions">
           <button type="button" class="secondary" :disabled="action !== null || !samples.length" @click="undoPoint">撤销一点</button>

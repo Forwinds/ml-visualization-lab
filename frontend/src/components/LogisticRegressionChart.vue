@@ -4,10 +4,12 @@ import type { KnnSample, LogisticRegressionModel, LogisticRegressionResult, Samp
 import CoordinatePlot from './CoordinatePlot.vue'
 import { knnLabels } from './knnLabels'
 import { segment, type PlotOverlay } from './plot'
+import { boundaryFrame } from '../utils/animation'
 
 const props = defineProps<{
   samples: KnnSample[]
   result: LogisticRegressionResult | null
+  progress: number
   probe: SamplePoint | null
   editable: boolean
 }>()
@@ -43,7 +45,8 @@ function divide(model: LogisticRegressionModel) {
 
 const drawModel: PlotOverlay = (context, x, y) => {
   if (!props.result) return
-  const { sides, boundary } = divide(props.result.model)
+  const frame = boundaryFrame(props.result.previousModel, props.result.model, props.progress)
+  const { sides, boundary } = divide(frame)
   sides.forEach((polygon, label) => {
     if (polygon.length < 3) return
     context.beginPath()
@@ -51,7 +54,7 @@ const drawModel: PlotOverlay = (context, x, y) => {
     polygon.slice(1).forEach(point => context.lineTo(x(point.x), y(point.y)))
     context.closePath()
     context.fillStyle = labels[label].color
-    context.globalAlpha = 0.12
+    context.globalAlpha = 0.12 * frame.opacity
     context.fill()
     context.globalAlpha = 1
   })
@@ -64,9 +67,11 @@ const drawModel: PlotOverlay = (context, x, y) => {
     context.setLineDash([])
   }
   if (boundary.length === 2) {
+    context.globalAlpha = frame.opacity
     context.strokeStyle = '#233e46'
     context.lineWidth = 2.2
     segment(context, x(boundary[0].x), y(boundary[0].y), x(boundary[1].x), y(boundary[1].y))
+    context.globalAlpha = 1
   }
   if (props.probe) {
     context.beginPath()

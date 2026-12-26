@@ -5,12 +5,16 @@ import { allowSave, username } from './api/session'
 import HistoryScope from './components/HistoryScope.vue'
 import {
   getVisualExperiment, listVisualExperiments, saveVisualExperiment, stepVisualExperiment,
-  type SamplePoint, type VisualAlgorithm, type VisualRun, type VisualSnapshot,
+  type SamplePoint, type DbscanResult, type SvmResult, type VisualAlgorithm, type VisualRun, type VisualSnapshot,
 } from './api/experiments'
 import VisualExperimentChart from './components/VisualExperimentChart.vue'
+import { useAnimation } from './composables/useAnimation'
 import { knnLabels } from './components/knnLabels'
 
 const props = defineProps<{ algorithm: VisualAlgorithm }>()
+const { progress, running, start, finish } = useAnimation({ svm: 450, dbscan: 620, pca: 700 }[props.algorithm])
+const previousScan = ref<DbscanResult | null>(null)
+const previousSvm = ref<SvmResult | null>(null)
 const settings = {
   svm: { title: 'SVM 支持向量机', intro: '训练线性软间隔分类器，观察分类边界和两条间隔线。', button: '训练一步', metric: '优化目标值' },
   dbscan: { title: 'DBSCAN 密度聚类', intro: '每步检查一个样本的邻域，观察簇沿着核心点扩展。', button: '聚类一步', metric: '已发现的簇' },
@@ -75,6 +79,9 @@ function addPoint(point: SamplePoint) {
 }
 
 function reset() {
+  finish()
+  previousScan.value = null
+  previousSvm.value = null
   snapshot.value = null
   selected.value = null
   publicSource.value = null
@@ -83,14 +90,21 @@ function reset() {
 }
 
 async function advance() {
-  if (busy.value || problem.value || result.value?.finished) return
+  if (busy.value || running.value || problem.value || result.value?.finished) return
   busy.value = true
   error.value = ''
   try {
     const request: VisualRun = { samples: samples.value, step: (result.value?.step ?? 0) + 1 }
     if (props.algorithm === 'svm') request.penalty = penalty.value
     if (props.algorithm === 'dbscan') Object.assign(request, { epsilon: epsilon.value, minPoints: minPoints.value })
-    snapshot.value = { request, result: await stepVisualExperiment(props.algorithm, request) }
+    const next = await stepVisualExperiment(props.algorithm, request)
+    if ('model' in next) {
+      previousSvm.value = result.value && 'model' in result.value ? result.value : null
+    } else if ('clusters' in next) {
+      previousScan.value = result.value && 'clusters' in result.value ? result.value : null
+    }
+    snapshot.value = { request, result: next }
+    start()
     publicSource.value = null
     savedId.value = null
   } catch (failure) {
@@ -123,6 +137,9 @@ async function open(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const record = await getVisualExperiment(props.algorithm, id)
+    finish()
+    previousScan.value = null
+    previousSvm.value = null
     snapshot.value = record.snapshot
     const run = record.snapshot.request
     samples.value = run.samples
@@ -155,6 +172,7 @@ const canOpen = connectCanvas(props.algorithm, () => busy.value, () => samples.v
       <section class="panel plot-panel" :aria-labelledby="`${algorithm}-plot`">
         <div class="panel-heading"><h2 :id="`${algorithm}-plot`">实验画布</h2><span class="point-count">{{ samples.length }} 个样本点</span></div>
         <VisualExperimentChart :algorithm="algorithm" :samples="samples" :result="result" :selected="selected"
+          :progress="progress" :previous-svm="previousSvm" :previous-scan="previousScan"
           :epsilon="epsilon" :descriptions="descriptions" :editable="!busy && !result && samples.length < 100"
           @add-point="addPoint" @select-point="selected = $event" />
         <p :id="`${algorithm}-plot-hint`" class="chart-hint">
@@ -189,7 +207,7 @@ const canOpen = connectCanvas(props.algorithm, () => busy.value, () => samples.v
         </p>
         <p v-if="result && 'model' in result" class="status-note">实线是分类边界，虚线是两条间隔线。圆圈标出间隔上或间隔内的样本，以及被分错的样本。</p>
         <p v-if="result && 'clusters' in result" class="status-note">本步检查 P{{ result.current + 1 }}，还有 {{ result.frontier.length }} 个邻居等待扩展。</p>
-        <button type="button" :disabled="busy || !!problem || !!result?.finished" @click="advance">{{ config.button }}</button>
+        <button type="button" :disabled="busy || running || !!problem || !!result?.finished" @click="advance">{{ running ? config.button.replace('一步', '中…') : config.button }}</button>
         <div v-if="!result" class="secondary-actions">
           <button type="button" class="secondary" :disabled="busy || !samples.length" @click="samples.pop()">撤销一点</button>
           <button type="button" class="secondary" :disabled="busy || !samples.length" @click="samples = []; reset()">清空画布</button>

@@ -3,18 +3,33 @@ import { computed } from 'vue'
 import type { SamplePoint } from '../api/experiments'
 import CoordinatePlot from './CoordinatePlot.vue'
 import { segment, type PlotOverlay } from './plot'
+import { easeOut, lerp } from '../utils/animation'
 
 const props = defineProps<{
   points: SamplePoint[]
   centers: SamplePoint[]
   previousCenters: SamplePoint[]
   assignments: number[]
+  previousAssignments: number[]
+  progress: number
+  converged: boolean
   editable: boolean
   selectingCenters: boolean
 }>()
 const emit = defineEmits<{ addPoint: [point: SamplePoint] }>()
 const palette = ['#087c69', '#ac4e32', '#3a65b3', '#8757a4', '#8a6519', '#aa3c73']
-const colors = computed(() => props.assignments.map(cluster => palette[cluster]))
+// The first 250 ms show assignment, the next 500 ms move the centroids.
+const colorProgress = computed(() => easeOut(Math.min(1, props.progress * 3)))
+const centerProgress = computed(() => Math.max(0, (props.progress * 3 - 1) / 2))
+const colors = computed(() => props.assignments.map((cluster, index) => {
+  const to = palette[cluster]
+  const from = palette[props.previousAssignments[index]] ?? '#385973'
+  if (colorProgress.value === 1 || from === to) return to
+  const rgb = [1, 3, 5].map(i => Math.round(lerp(
+    parseInt(from.slice(i, i + 2), 16), parseInt(to.slice(i, i + 2), 16), colorProgress.value,
+  )))
+  return `rgb(${rgb.join(',')})`
+}))
 const populations = computed(() => props.centers.map((_, cluster) => (
   props.assignments.filter(assignment => assignment === cluster).length
 )))
@@ -22,13 +37,26 @@ const populations = computed(() => props.centers.map((_, cluster) => (
 const drawClusters: PlotOverlay = (context, x, y) => {
   props.centers.forEach((center, index) => {
     const previous = props.previousCenters[index]
-    const cx = x(center.x)
-    const cy = y(center.y)
+    const t = easeOut(centerProgress.value)
+    const cx = x(previous && t < 1 ? lerp(previous.x, center.x, t) : center.x)
+    const cy = y(previous && t < 1 ? lerp(previous.y, center.y, t) : center.y)
     context.strokeStyle = palette[index]
-    if (previous) {
+    if (previous && !props.converged && t > 0) {
+      context.beginPath()
+      context.arc(x(previous.x), y(previous.y), 5, 0, Math.PI * 2)
+      context.globalAlpha = 0.45
+      context.stroke()
+      context.globalAlpha = 1
       context.setLineDash([4, 4])
       segment(context, x(previous.x), y(previous.y), cx, cy)
       context.setLineDash([])
+    }
+    if (props.converged && centerProgress.value > 0 && centerProgress.value < 1) {
+      context.beginPath()
+      context.arc(cx, cy, 10 + 17 * centerProgress.value, 0, Math.PI * 2)
+      context.globalAlpha = 1 - centerProgress.value
+      context.stroke()
+      context.globalAlpha = 1
     }
     context.beginPath()
     context.arc(cx, cy, 9, 0, Math.PI * 2)

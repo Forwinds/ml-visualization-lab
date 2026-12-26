@@ -2,6 +2,8 @@
 import { computed, onDeactivated, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import type { SamplePoint } from '../api/experiments'
 import { segment, type PlotOverlay } from './plot'
+import { useAnimation } from '../composables/useAnimation'
+import { popIn } from '../utils/animation'
 
 const props = defineProps<{
   points: SamplePoint[]
@@ -84,6 +86,29 @@ function markerAt({ width, height, x, y }: NonNullable<ReturnType<typeof pointer
 
 watch(() => props.markers?.length, () => { pointedMarker.value = null })
 
+const pointMotion = useAnimation(180)
+let entering: SamplePoint | undefined
+let leaving: { point: SamplePoint; color: string }[] = []
+const samples = computed(() => props.points.map((point, i) => ({
+  point, color: props.colors?.[i] ?? '#385973',
+})))
+
+// Edits append or remove a suffix. Opening a saved experiment replaces the set.
+watch(samples, (next, before) => {
+  const shared = Math.min(next.length, before.length)
+  for (let i = 0; i < shared; i++) {
+    if (next[i].point !== before[i].point) {
+      pointMotion.finish()
+      return
+    }
+  }
+  if (next.length === before.length) return
+  entering = next.length === before.length + 1 ? next[shared].point : undefined
+  leaving = before.slice(shared)
+  if (entering || leaving.length) pointMotion.start()
+  else pointMotion.finish()
+})
+
 function inspectPointer(event: PointerEvent) {
   if (event.pointerType === 'touch' || !props.markers?.length) return
   const position = pointerPosition(event)
@@ -147,9 +172,15 @@ watchEffect(() => {
   if (!plot || !context || !width || !height) return
 
   const resolution = window.devicePixelRatio || 1
-  plot.width = Math.round(width * resolution)
-  plot.height = Math.round(height * resolution)
-  context.scale(resolution, resolution)
+  const pixelWidth = Math.round(width * resolution)
+  const pixelHeight = Math.round(height * resolution)
+  if (plot.width !== pixelWidth || plot.height !== pixelHeight) {
+    plot.width = pixelWidth
+    plot.height = pixelHeight
+  }
+  context.setTransform(resolution, 0, 0, resolution, 0, 0)
+  context.clearRect(0, 0, width, height)
+  context.lineWidth = 1
 
   const { left, top } = plotInset
   const right = width - plotInset.right
@@ -180,12 +211,21 @@ watchEffect(() => {
   props.overlay?.(context, x, y)
   context.restore()
 
-  props.points.forEach((point, index) => {
-    context.fillStyle = props.colors?.[index] ?? '#385973'
+  const progress = pointMotion.progress.value
+  const drawPoint = (point: SamplePoint, color: string, scale: number) => {
+    context.fillStyle = color
     context.beginPath()
-    context.arc(x(point.x), y(point.y), 4.6, 0, Math.PI * 2)
+    context.arc(x(point.x), y(point.y), 4.6 * Math.max(0, scale), 0, Math.PI * 2)
     context.fill()
-  })
+  }
+  for (const { point, color } of samples.value) {
+    drawPoint(point, color, point === entering ? popIn(progress) : 1)
+  }
+  if (progress < 1 && leaving.length) {
+    context.globalAlpha = 1 - progress
+    for (const { point, color } of leaving) drawPoint(point, color, 1 - progress)
+    context.globalAlpha = 1
+  }
 
   const target = cursor.value
   if ((props.editable || props.inspectable) && target) {

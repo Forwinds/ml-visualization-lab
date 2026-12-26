@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useAnimation } from './composables/useAnimation'
 import { useExperimentHistory } from './api/useExperimentHistory'
 import { allowSave, username } from './api/session'
 import HistoryScope from './components/HistoryScope.vue'
@@ -10,6 +11,7 @@ import {
 import DecisionTreeChart from './components/DecisionTreeChart.vue'
 import { knnLabels } from './components/knnLabels'
 
+const { progress, running, start, finish } = useAnimation(600)
 const labels = knnLabels.slice(0, 2)
 const samples = ref<DecisionTreeSample[]>([])
 const label = ref(0)
@@ -42,6 +44,7 @@ function undoPoint() {
 }
 
 function resetTree() {
+  finish()
   result.value = null
   selected.value = null
   publicSource.value = null
@@ -56,11 +59,12 @@ function clearPlot() {
 }
 
 async function advance() {
-  if (action.value || !hasBothClasses.value || result.value?.finished) return
+  if (running.value || action.value || !hasBothClasses.value || result.value?.finished) return
   action.value = 'split'
   error.value = ''
   try {
     result.value = await splitDecisionTree({ samples: samples.value, step: step.value + 1 })
+    start()
     if (!activeRegion.value) selected.value = null
     publicSource.value = null
     savedId.value = null
@@ -94,6 +98,7 @@ async function open(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const { snapshot } = await getDecisionTreeExperiment(id)
+    finish()
     samples.value = snapshot.request.samples
     result.value = snapshot.result
     selected.value = null
@@ -132,7 +137,7 @@ const canOpen = connectCanvas('decision-tree', () => action.value !== null, () =
           <h2 id="decision-tree-plot-heading">实验画布</h2>
           <span class="point-count sample-count">{{ samples.length }} 个样本点</span>
         </div>
-        <DecisionTreeChart :samples="samples" :result="result" :selected="selected" :editable="editable"
+        <DecisionTreeChart :progress="progress" :samples="samples" :result="result" :selected="selected" :editable="editable"
           @add-point="addPoint" @select-region="selected = $event" />
         <p id="decision-tree-plot-instructions" class="chart-hint">
           <template v-if="result">点击画布上的区域，或用右侧的区域按钮查看详情。</template>
@@ -162,8 +167,8 @@ const canOpen = connectCanvas('decision-tree', () => action.value !== null, () =
           <p class="prediction"><span>最新切线</span><strong>{{ latestCut.axis }} = {{ latestCut.threshold.toFixed(3) }}</strong></p>
           <p class="status-note">基尼不纯度 {{ latestCut.before.toFixed(3) }} → {{ latestCut.after.toFixed(3) }}（切分后按样本数加权）。</p>
         </div>
-        <button type="button" :disabled="action !== null || !hasBothClasses || result?.finished" @click="advance">
-          {{ action === 'split' ? '分裂中…' : '分裂一步' }}
+        <button type="button" :disabled="running || action !== null || !hasBothClasses || result?.finished" @click="advance">
+          {{ running || action === 'split' ? '分裂中…' : '分裂一步' }}
         </button>
         <div v-if="!result" class="secondary-actions">
           <button type="button" class="secondary" :disabled="action !== null || !samples.length" @click="undoPoint">撤销一点</button>

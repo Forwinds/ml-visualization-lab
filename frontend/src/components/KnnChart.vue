@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useAnimation } from '../composables/useAnimation'
+import { blend, easeOut, lerp, phase, popIn } from '../utils/animation'
+import { computed, watch } from 'vue'
 import type { KnnResult, KnnSample, SamplePoint } from '../api/experiments'
 import CoordinatePlot from './CoordinatePlot.vue'
 import { knnLabels } from './knnLabels'
 import { segment, type PlotOverlay } from './plot'
 
 const props = defineProps<{
+  progress: number
   samples: KnnSample[]
   queries: SamplePoint[]
   results: KnnResult[]
@@ -21,16 +24,33 @@ const emit = defineEmits<{
 const points = computed(() => props.samples.map(sample => sample.point))
 const colors = computed(() => props.samples.map(sample => knnLabels[sample.label].color))
 
+const links = useAnimation(420)
+watch(() => props.activeQuery, index => index === null ? links.finish() : links.start())
+
 const drawNeighbors: PlotOverlay = (context, x, y) => {
   const active = props.activeQuery === null ? undefined : props.queries[props.activeQuery]
   const activeResult = props.activeQuery === null ? undefined : props.results[props.activeQuery]
   if (active && activeResult) {
     context.setLineDash([4, 4])
     context.lineWidth = 1.6
-    for (const index of activeResult.neighbors) {
+    const neighbors = activeResult.neighbors
+    for (const [order, index] of neighbors.entries()) {
+      const delay = order * 0.48 / Math.max(1, neighbors.length - 1)
+      const t = phase(links.progress.value, delay, delay + 0.52)
+      if (!t) continue
       const sample = props.samples[index]
       context.strokeStyle = knnLabels[sample.label].color
-      segment(context, x(active.x), y(active.y), x(sample.point.x), y(sample.point.y))
+      segment(context, x(active.x), y(active.y), x(lerp(active.x, sample.point.x, easeOut(t))),
+        y(lerp(active.y, sample.point.y, easeOut(t))))
+      if (t < 1) {
+        context.save()
+        context.setLineDash([])
+        context.globalAlpha = Math.sin(Math.PI * t)
+        context.beginPath()
+        context.arc(x(sample.point.x), y(sample.point.y), 6 + t * 5, 0, Math.PI * 2)
+        context.stroke()
+        context.restore()
+      }
     }
     context.setLineDash([])
   }
@@ -40,16 +60,16 @@ const drawNeighbors: PlotOverlay = (context, x, y) => {
     const selected = index === props.activeQuery
     const qx = x(query.x)
     const qy = y(query.y)
-    const radius = selected ? 12 : 9
+    const radius = selected ? 9 + 3 * popIn(links.progress.value) : 9
     context.beginPath()
     context.moveTo(qx, qy - radius)
     context.lineTo(qx + radius, qy)
     context.lineTo(qx, qy + radius)
     context.lineTo(qx - radius, qy)
     context.closePath()
-    context.fillStyle = result ? knnLabels[result.prediction].color : '#fff'
+    context.fillStyle = result ? blend('#ffffff', knnLabels[result.prediction].color, props.progress) : '#fff'
     context.fill()
-    context.strokeStyle = selected || !result ? '#233e46' : '#fff'
+    context.strokeStyle = selected || !result ? '#233e46' : blend('#233e46', '#ffffff', props.progress)
     context.lineWidth = selected ? 2.3 : 1.5
     context.stroke()
 

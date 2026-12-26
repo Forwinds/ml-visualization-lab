@@ -8,11 +8,23 @@ import {
   type RegressionLine, type SamplePoint,
 } from './api/experiments'
 import RegressionChart from './components/RegressionChart.vue'
+import { useAnimation } from './composables/useAnimation'
+import { easeOut, lerp } from './utils/animation'
 
 const maxPoints = 100
 const points = ref<SamplePoint[]>([])
 const line = ref<RegressionLine | null>(null)
 const previousLine = ref<RegressionLine | null>(null)
+const motion = useAnimation(450)
+const { running: fitting } = motion
+// Only the chart interpolates. Saving and the next step always use the real model.
+const displayLine = computed(() => {
+  const from = previousLine.value
+  const to = line.value
+  if (!fitting.value || !from || !to) return to
+  const t = easeOut(motion.progress.value)
+  return { slope: lerp(from.slope, to.slope, t), intercept: lerp(from.intercept, to.intercept, t) }
+})
 const step = ref(0)
 const mse = ref<number | null>(null)
 const previousMse = ref<number | null>(null)
@@ -41,6 +53,7 @@ function startFitting() {
 }
 
 function editPoints() {
+  motion.finish()
   line.value = null
   previousLine.value = null
   step.value = 0
@@ -54,7 +67,7 @@ function editPoints() {
 
 async function advance() {
   const currentLine = line.value
-  if (!currentLine || busy.value) return
+  if (!currentLine || busy.value || fitting.value) return
   pending.value = true
   requestError.value = ''
   saveError.value = ''
@@ -66,6 +79,7 @@ async function advance() {
     previousMse.value = result.previousMse
     mse.value = result.mse
     step.value += 1
+    if (currentLine.slope !== result.line.slope || currentLine.intercept !== result.line.intercept) motion.start()
     publicSource.value = null
     savedId.value = null
   } catch (error) {
@@ -112,6 +126,7 @@ async function openExperiment(id: number, editing = false) {
   try {
     const source = editing ? 'mine' : historyScope.value
     const { snapshot } = await getExperiment(id)
+    motion.finish()
     points.value = snapshot.points
     line.value = snapshot.line
     previousLine.value = snapshot.previousLine
@@ -156,7 +171,7 @@ const canOpen = connectCanvas('linear-regression', () => busy.value, () => point
         </div>
         <RegressionChart
           :points="points"
-          :line="line"
+          :line="displayLine"
           :previous-line="previousLine"
           :editable="line === null && points.length < maxPoints && !busy"
           @add-point="addPoint"
@@ -182,17 +197,17 @@ const canOpen = connectCanvas('linear-regression', () => busy.value, () => point
         </template>
         <template v-else>
           <dl class="metrics" aria-live="polite">
-            <div><dt>当前步数</dt><dd>{{ step }}</dd></div>
-            <div><dt>均方误差</dt><dd>{{ mse?.toFixed(4) }}</dd></div>
+            <div><dt>当前步数</dt><dd>{{ fitting ? step - 1 : step }}</dd></div>
+            <div><dt>均方误差</dt><dd>{{ (fitting ? previousMse : mse)?.toFixed(4) }}</dd></div>
           </dl>
           <p v-if="previousMse !== null" class="status-note mse-change">
-            上一步 {{ previousMse.toFixed(4) }} → 当前 {{ mse?.toFixed(4) }}
+            上一步 {{ previousMse.toFixed(4) }} → 当前 {{ fitting ? '…' : mse?.toFixed(4) }}
           </p>
-          <p class="equation">
+          <p v-if="displayLine" class="equation">
             <span>当前直线</span>
-            <code>y = {{ line.slope.toFixed(3) }}x {{ line.intercept < 0 ? '−' : '+' }} {{ Math.abs(line.intercept).toFixed(3) }}</code>
+            <code>y = {{ displayLine.slope.toFixed(3) }}x {{ displayLine.intercept < 0 ? '−' : '+' }} {{ Math.abs(displayLine.intercept).toFixed(3) }}</code>
           </p>
-          <button type="button" :disabled="busy" @click="advance">{{ pending ? '拟合中…' : '拟合一步' }}</button>
+          <button type="button" :disabled="busy || fitting" @click="advance">{{ pending || fitting ? '拟合中…' : '拟合一步' }}</button>
           <div class="secondary-actions">
             <button type="button" class="secondary" :disabled="busy" @click="editPoints">重新选点</button>
             <button type="button" class="secondary" :disabled="busy || step === 0 || savedId !== null" @click="saveCurrentExperiment()">
