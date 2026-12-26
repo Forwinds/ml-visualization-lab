@@ -1,7 +1,4 @@
-LEARNING_RATE = 0.2
-
-
-def gradient_step(points, slope, intercept):
+def gradient_step(points, slope, intercept, learning_rate=0.2):
     slope_gradient = 0.0
     intercept_gradient = 0.0
     squared_error = 0.0
@@ -14,8 +11,8 @@ def gradient_step(points, slope, intercept):
 
     # For mean squared error, both derivatives use the same factor of 2 / n.
     scale = 2 / len(points)
-    next_slope = slope - LEARNING_RATE * scale * slope_gradient
-    next_intercept = intercept - LEARNING_RATE * scale * intercept_gradient
+    next_slope = slope - learning_rate * scale * slope_gradient
+    next_intercept = intercept - learning_rate * scale * intercept_gradient
     next_squared_error = sum((next_slope * x + next_intercept - y)**2 for x, y in points)
 
     return {

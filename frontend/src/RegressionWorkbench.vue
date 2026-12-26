@@ -10,6 +10,7 @@ import {
 import RegressionChart from './components/RegressionChart.vue'
 
 const maxPoints = 100
+const learningRate = ref(0.2)
 const points = ref<SamplePoint[]>([])
 const line = ref<RegressionLine | null>(null)
 const previousLine = ref<RegressionLine | null>(null)
@@ -60,7 +61,7 @@ async function advance() {
   saveError.value = ''
 
   try {
-    const result = await fitOneStep(points.value, currentLine)
+    const result = await fitOneStep(points.value, currentLine, learningRate.value)
     previousLine.value = currentLine
     line.value = result.line
     previousMse.value = result.previousMse
@@ -94,7 +95,7 @@ async function saveCurrentExperiment(copy = false) {
   try {
     const record = await saveExperiment({
       points: points.value, line: currentLine, previousLine: oldLine, step: step.value,
-      mse: currentMse, previousMse: oldMse,
+      mse: currentMse, previousMse: oldMse, learningRate: learningRate.value,
     }, copy ? null : editId.value)
     markSaved(record.id)
   } catch (error) {
@@ -118,6 +119,7 @@ async function openExperiment(id: number, editing = false) {
     step.value = snapshot.step
     mse.value = snapshot.mse
     previousMse.value = snapshot.previousMse
+    learningRate.value = snapshot.learningRate ?? 0.2
     markOpened(id, source, editing)
     requestError.value = ''
     saveError.value = ''
@@ -170,6 +172,29 @@ const canOpen = connectCanvas('linear-regression', () => busy.value, () => point
         <div class="panel-heading">
           <h2 id="controls-heading">实验控制</h2>
           <span class="phase" :class="{ 'phase-fitting': line !== null }">{{ line ? '逐步拟合' : '选点' }}</span>
+        </div>
+        <div class="learning-rate-control">
+          <div class="learning-rate-header">
+            <label for="learning-rate">学习率 α</label>
+            <output for="learning-rate" class="learning-rate-value">
+              {{ learningRate.toFixed(2) }}
+            </output>
+          </div>
+
+          <input
+            id="learning-rate"
+            type="range"
+            min="0.01"
+            max="0.5"
+            step="0.01"
+            v-model.number="learningRate"
+            :disabled="line !== null || busy"
+          />
+
+          <div class="learning-rate-range">
+            <span>0.01</span>
+            <span>0.50</span>
+          </div>
         </div>
         <template v-if="line === null">
           <p class="status-note">{{ points.length < 2 ? '至少添加两个样本点即可开始拟合。' : '样本已就绪，可以开始拟合。' }}</p>

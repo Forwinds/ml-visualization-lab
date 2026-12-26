@@ -8,6 +8,8 @@
 | 无监督学习 | K-means、DBSCAN、PCA |
 | 半监督学习 | 标签传播 |
 
+线性回归支持在拟合前调整学习率（0.01–0.50，默认 0.20）。点击「重新选点」可以保留样本并重置拟合进度，方便对比不同学习率。保存实验时会记录学习率，旧快照按原来的 0.20 恢复。
+
 ## 系统结构
 
 ```text
@@ -112,11 +114,12 @@ Spring Boot 启动时由 Flyway 应用数据库迁移。`experiments` 表的 `al
 
 ## 本地验证
 
-前端使用 Node.js 22.19 或兼容版本。算法测试使用 Python 3.12 和 Flask 测试客户端，无需启动数据库。
+前端使用 Node.js 22.19 或兼容版本。后端使用 JDK 17 和 Maven 运行 JUnit 测试，覆盖学习率校验和快照兼容性。算法测试使用 Python 3.12 和 Flask 测试客户端。这些测试无需启动数据库。
 
 ```powershell
 npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend run build
+mvn -f backend/pom.xml test
 
 Set-Location ml-service
 python -m venv .venv

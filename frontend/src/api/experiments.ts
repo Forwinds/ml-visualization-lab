@@ -23,6 +23,7 @@ export interface ExperimentSnapshot {
   step: number
   mse: number
   previousMse: number
+  learningRate?: number
 }
 
 export interface ExperimentSummary {
@@ -61,8 +62,8 @@ async function requestStep<T>(algorithm: string, payload: unknown, validationMes
   return response.json()
 }
 
-export function fitOneStep(points: SamplePoint[], line: RegressionLine) {
-  return requestStep<StepResult>('linear-regression', { points, line }, '后端拒绝了这组点或直线参数。')
+export function fitOneStep(points: SamplePoint[], line: RegressionLine, learningRate: number) {
+  return requestStep<StepResult>('linear-regression', { points, line, learningRate }, '请检查样本、直线和学习率参数。')
 }
 
 async function requestHistory<T>(path = '', options?: RequestInit, base = '/api/experiments'): Promise<T> {

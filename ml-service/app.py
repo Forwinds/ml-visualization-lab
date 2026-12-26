@@ -126,7 +126,11 @@ def step_linear_regression():
     if not isinstance(line, dict) or not all(in_range(line.get(key), 1_000_000) for key in ("slope", "intercept")):
         return {"error": "Provide finite slope and intercept within ±1000000"}, 400
 
-    return gradient_step(points, line["slope"], line["intercept"])
+    learning_rate = payload.get("learningRate", 0.2)
+
+    if not in_range(learning_rate, 0.5) or learning_rate < 0.01:
+        return {"error": "Learning rate must be between 0.01 and 0.5"}, 400
+    return gradient_step(points, line["slope"], line["intercept"], learning_rate)
 
 
 @app.post("/k-means/step")

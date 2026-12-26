@@ -21,6 +21,37 @@ class StepTests(unittest.TestCase):
         result = self.step("linear-regression", points=[LEFT, RIGHT], line={"slope": 0, "intercept": 0})
         self.assertLess(result["mse"], result["previousMse"])
 
+    def test_linear_regression_custom_learning_rate(self):
+        result = self.step(
+            "linear-regression",
+            points=[{"x": -0.5, "y": -0.5}, {"x": 0.5, "y": 0.5}],
+            line={"slope": 0, "intercept": 0},
+            learningRate=0.35,
+        )
+        self.assertAlmostEqual(result["line"]["slope"], 0.175)
+        self.assertAlmostEqual(result["line"]["intercept"], 0)
+        self.assertAlmostEqual(result["mse"], 0.17015625)
+
+    def test_learning_rate_bounds_and_default(self):
+        # Asymmetric points exercise both the slope and intercept updates.
+        for options, expected in [({}, 0.2), ({"learningRate": 0.01}, 0.01), ({"learningRate": 0.5}, 0.5)]:
+            with self.subTest(options=options):
+                result = self.step(
+                    "linear-regression", points=[{"x": 0, "y": 0}, RIGHT],
+                    line={"slope": 0, "intercept": 0}, **options,
+                )
+                self.assertAlmostEqual(result["line"]["slope"], expected)
+                self.assertAlmostEqual(result["line"]["intercept"], expected)
+
+    def test_invalid_learning_rates_are_rejected(self):
+        for rate in (0, 0.009, 0.501, -0.1, None, True, "0.35"):
+            with self.subTest(rate=rate):
+                response = self.client.post("/linear-regression/step", json={
+                    "points": [LEFT, RIGHT], "line": {"slope": 0, "intercept": 0},
+                    "learningRate": rate,
+                })
+                self.assertEqual(response.status_code, 400)
+
     def test_logistic_regression_reduces_loss(self):
         result = self.step("logistic-regression", samples=SAMPLES, step=1)
         self.assertLess(result["loss"], result["previousLoss"])
